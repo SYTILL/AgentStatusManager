@@ -61,6 +61,10 @@ class Store extends EventEmitter {
     // Row order is fixed per project folder (= VS Code open order).
     // A new session in the same folder (/clear, new chat) inherits the slot; reopening after 30+ minutes goes to the bottom.
     this.slots = new Map(); // folder key -> { order, endedAt }
+    // Folders whose VS Code window is minimized when a prompt is sent (per folder, so it survives /clear and restarts)
+    this.autoMinFile = path.join(path.dirname(file), 'automin.json');
+    this.autoMin = new Set();
+    try { for (const k of JSON.parse(fs.readFileSync(this.autoMinFile, 'utf8'))) this.autoMin.add(k); } catch { /* first run */ }
     this._load();
     this._timer = setInterval(() => this._sweep(), SWEEP_MS);
   }
@@ -145,7 +149,16 @@ class Store extends EventEmitter {
   list() {
     return [...this.sessions.values()]
       .sort((a, b) => a.order - b.order || (a.created || 0) - (b.created || 0))
-      .map(({ _tx, ...s }) => s);
+      .map(({ _tx, ...s }) => ({ ...s, autoMin: this.autoMin.has(s.slotKey) }));
+  }
+
+  isAutoMin(s) { return !!s && this.autoMin.has(s.slotKey); }
+  toggleAutoMin(id) {
+    const s = this.sessions.get(id);
+    if (!s || !s.slotKey) return;
+    if (this.autoMin.has(s.slotKey)) this.autoMin.delete(s.slotKey); else this.autoMin.add(s.slotKey);
+    try { fs.writeFileSync(this.autoMinFile, JSON.stringify([...this.autoMin], null, 1)); } catch { /* ignore */ }
+    this._changed();
   }
 
   // Reconcile with open VS Code windows: remove sessions whose folder has no window
@@ -273,6 +286,7 @@ class Store extends EventEmitter {
         s.detail = '';
         if (s._tx) s._tx.lastText = '';
         this._setStatus(s, 'working');
+        this.emit('prompt', s); // the user just sent a prompt (used for "minimize VS Code on send")
         break;
 
       case 'PreToolUse':

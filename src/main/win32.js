@@ -78,4 +78,10 @@ function bringToFront(hwnd) {
   return SetForegroundWindow(hwnd);
 }
 
-module.exports = { codeWindows, findCodeWindow, bringToFront, titleParts };
+const SW_MINIMIZE = 6;
+function minimize(hwnd) {
+  if (!IsIconic(hwnd)) ShowWindow(hwnd, SW_MINIMIZE); // (ShowWindow returns the previous visibility, not success)
+  return IsIconic(hwnd);
+}
+
+module.exports = { codeWindows, findCodeWindow, bringToFront, minimize, titleParts };

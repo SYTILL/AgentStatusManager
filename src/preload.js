@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   setIgnoreMouse: (v) => ipcRenderer.send('set-ignore', v),
   contentSize: (size) => ipcRenderer.send('content-size', size),
   toggleNotify: (id) => ipcRenderer.send('toggle-notify', id),
+  toggleAutoMin: (id) => ipcRenderer.send('toggle-automin', id),
   setTheme: (t) => ipcRenderer.send('set-theme', t),
   rowMenu: (id) => ipcRenderer.send('row-menu', id),
   settingsMenu: () => ipcRenderer.send('settings-menu'),

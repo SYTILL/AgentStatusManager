@@ -26,6 +26,10 @@ const ICON_ON = `<svg class="on-ic" width="14" height="14" viewBox="0 0 24 24" f
 const ICON_OFF = `<svg class="off-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 16v-5a6 6 0 0 0-9.5-4.9M6.3 8.6A6 6 0 0 0 6 11v5l-2 2h13"/><path d="M10 20a2 2 0 0 0 4 0"/><path d="M3 3l18 18"/></svg>`;
 const ICON_X = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
 const BELL = `<button class="bell" title="Toggle notifications">${ICON_ON}${ICON_OFF}</button>`;
+// "Minimize VS Code when I send a prompt": a window with a minimize bar
+const ICON_MIN = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 15h8"/></svg>`;
+const ICON_MIN_MINI = `<svg class="mini-min" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 15h8"/></svg>`;
+const MINBTN = `<button class="minbtn" title="Minimize VS Code when I send a prompt">${ICON_MIN}</button>`;
 
 // refresh / theme buttons go in both layouts' bars
 for (const slot of document.querySelectorAll('.tools-slot')) slot.appendChild($('tools').content.cloneNode(true));
@@ -44,7 +48,7 @@ function displayNames() {
     return seen[s.project] > 1 ? `${s.project} ·${seen[s.project]}` : s.project;
   });
 }
-const rowAttrs = (s) => `class="%C ${s.status} ${s.notify ? 'n' : ''} ${s.cwd ? 'link' : ''}" data-id="${esc(s.id)}" ${s.cwd ? 'title="Open in VS Code"' : ''}`;
+const rowAttrs = (s) => `class="%C ${s.status} ${s.notify ? 'n' : ''} ${s.autoMin ? 'm' : ''} ${s.cwd ? 'link' : ''}" data-id="${esc(s.id)}" ${s.cwd ? 'title="Open in VS Code"' : ''}`;
 
 // ---- vertical: one row per session ----
 function renderVertical(names) {
@@ -55,13 +59,14 @@ function renderVertical(names) {
     return `
     <div ${rowAttrs(s).replace('%C', 'item')}>
       <div class="rail"><span class="bar"></span><div class="nm">
-        <div class="name" title="${esc(s.cwd)}"><span>${esc(names[i])}</span>${ICON_MINI}</div>
+        <div class="name" title="${esc(s.cwd)}"><span>${esc(names[i])}</span>${ICON_MINI}${ICON_MIN_MINI}</div>
         <div class="timer"><span data-t></span></div></div></div>
       <div class="info">
         <div class="st">${LABEL[s.status] || s.status}</div>
         <div class="sum" title="${esc(txt)}">${esc(txt)}</div>
         <div class="meta"><span>Session <b data-s></b></span><span title="${esc(tokTip(t))}">Tokens <b>${fmtTok(tokTotal(t))}</b></span></div>
       </div>
+      ${MINBTN}
       ${BELL}
     </div>`;
   }).join('');
@@ -73,7 +78,7 @@ function cardBody(s, name) {
   return `<div class="cst">${LABEL[s.status] || s.status}</div>
     <div class="cn">${esc(name)}</div>
     <div class="cs" title="${esc(lineText(s))}">${esc(lineText(s))}</div>
-    <div class="cm"><span class="cmv" title="Session time"><span class="lbl">Session </span><b data-s></b></span><span class="cmv" title="${esc(tokTip(t))}"><span class="lbl">Tokens </span><b>${fmtTok(tokTotal(t))}</b><span class="lbl2"> tok</span></span>${BELL}</div>`;
+    <div class="cm"><span class="cmv" title="Session time"><span class="lbl">Session </span><b data-s></b></span><span class="cmv" title="${esc(tokTip(t))}"><span class="lbl">Tokens </span><b>${fmtTok(tokTotal(t))}</b><span class="lbl2"> tok</span></span>${MINBTN}${BELL}</div>`;
 }
 function renderHorizontal(names) {
   if (!sessions.length) {
@@ -82,7 +87,7 @@ function renderHorizontal(names) {
   } else {
     segs.innerHTML = sessions.map((s, i) => `
       <div ${rowAttrs(s).replace('%C', 'seg')}>
-        <span class="snm">${esc(names[i])}</span>${ICON_MINI}<span class="timer"><span data-t></span></span>
+        <span class="snm">${esc(names[i])}</span>${ICON_MINI}${ICON_MIN_MINI}<span class="timer"><span data-t></span></span>
         <span class="sbar"></span>
         <div class="pop"><div class="card ${s.status}">${cardBody(s, names[i])}</div></div>
       </div>`).join('');
@@ -174,6 +179,8 @@ document.addEventListener('click', (e) => {
   if (bubble) { onBubbleClick(e, bubble); return; }
   const bell = e.target.closest('.bell');
   if (bell) { const el = bell.closest('[data-id]'); if (el) api.toggleNotify(el.dataset.id); return; }
+  const minb = e.target.closest('.minbtn');
+  if (minb) { const el = minb.closest('[data-id]'); if (el) api.toggleAutoMin(el.dataset.id); return; }
   const it = e.target.closest('[data-id].link');
   if (it && !it.classList.contains('bubble')) api.openInVSCode(it.dataset.id);
 });

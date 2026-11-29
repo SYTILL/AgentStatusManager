@@ -41,7 +41,7 @@ body.dragging,body.dragging *{cursor:grabbing !important}
 [data-theme="dark"] .act-theme .moon{display:none}
 
 .list{padding:2px 0}
-.item{display:grid;grid-template-columns:var(--rail) 1fr 36px;align-items:center;position:relative}
+.item{display:grid;grid-template-columns:var(--rail) 1fr 28px 34px;align-items:center;position:relative}
 .item.link{cursor:pointer}
 .item:hover{background:var(--hover)}
 .item+.item::before{content:"";position:absolute;left:12px;right:0;top:0;border-top:1px solid var(--line)}
@@ -59,7 +59,8 @@ body.dragging,body.dragging *{cursor:grabbing !important}
 .name{font-size:12px;font-weight:600;white-space:nowrap;display:flex;align-items:center;gap:4px;min-width:0;flex:1}
 .name span{overflow:hidden;text-overflow:ellipsis}
 .name svg{flex:none;color:var(--accent);display:none}
-.item.n .name svg{display:block}
+.item.n .name .mini{display:block}
+.item.m .name .mini-min{display:block}
 .timer{flex:none;font-family:"Cascadia Code",Consolas,monospace;font-size:10.5px;color:var(--sub);font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:3px}
 .working .timer,.attention .timer{color:var(--c);font-weight:600}
 .ready .timer::before{content:"✓";color:var(--ready);font-weight:700}
@@ -73,10 +74,12 @@ body.dragging,body.dragging *{cursor:grabbing !important}
 .sum{font-size:11.5px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .meta{display:flex;gap:10px;margin-top:3px;font-size:10.5px;color:var(--dim);white-space:nowrap}
 .meta b{font-weight:600;color:var(--sub);font-family:"Cascadia Code",Consolas,monospace;font-size:10.5px}
-.bell{width:26px;height:var(--row);padding:0;border:0;border-radius:7px;background:none;color:var(--dim);cursor:pointer;display:grid;place-items:center;opacity:0;overflow:hidden;transition:opacity .12s,height var(--dur) var(--ease)}
-.wide .bell{opacity:1;height:26px;transition:opacity .18s .08s,height var(--dur) var(--ease)}
-.bell:hover{background:var(--btnhover);color:var(--text)}
+.bell,.minbtn{width:26px;height:var(--row);padding:0;border:0;border-radius:7px;background:none;color:var(--dim);cursor:pointer;display:grid;place-items:center;opacity:0;overflow:hidden;transition:opacity .12s,height var(--dur) var(--ease)}
+.wide .bell,.wide .minbtn{opacity:1;height:26px;transition:opacity .18s .08s,height var(--dur) var(--ease)}
+.bell:hover,.minbtn:hover{background:var(--btnhover);color:var(--text)}
+.minbtn{justify-self:end}
 .n .bell{color:var(--accent)}
+.m .minbtn{color:var(--accent)}
 .bell .on-ic{display:none}
 .n .bell .on-ic{display:block}
 .n .bell .off-ic{display:none}
@@ -96,8 +99,9 @@ body[data-layout="vertical"] .hwrap{display:none}
 .seg:hover{background:var(--hover)}
 .snm{font-size:11.5px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .idle .snm{color:var(--sub)}
-.seg .mini{flex:none;color:var(--accent);display:none}
+.seg .mini,.seg .mini-min{flex:none;color:var(--accent);display:none}
 .seg.n .mini{display:block}
+.seg.m .mini-min{display:block}
 /* status stripe along the bottom of each segment */
 .sbar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--c)}
 .working .sbar{background:linear-gradient(90deg,var(--c) 0 40%,color-mix(in srgb,var(--c) 30%,var(--shine)) 50%,var(--c) 60% 100%);background-size:300% 100%;animation:hflow 1.4s linear infinite}
@@ -114,7 +118,8 @@ body[data-layout="vertical"] .hwrap{display:none}
 .cs{font-size:11px;color:var(--sub);margin-top:2px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 .cm{display:flex;align-items:center;gap:10px;margin-top:4px;font-size:10px;color:var(--dim);white-space:nowrap}
 .cm b{font-weight:600;color:var(--sub);font-family:"Cascadia Code",Consolas,monospace}
-.card .bell{flex:none;margin-left:auto;opacity:1;width:22px;height:20px}
+.card .bell,.card .minbtn{flex:none;opacity:1;width:22px;height:20px}
+.card .minbtn{margin-left:auto}
 .cmv{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .lbl2{display:none}
 /* narrow cards under the segments: values only ("3h 27m  9.8M tok") */

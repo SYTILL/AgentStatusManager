@@ -6,7 +6,7 @@ const { spawn } = require('child_process');
 const { Store } = require('./store');
 const { startServer } = require('./server');
 const hooksCfg = require('./hooks-config');
-const { focusVSCodeWindow, listVSCodeTitles, titleParts } = require('./focus-window');
+const { focusVSCodeWindow, minimizeVSCodeWindow, listVSCodeTitles, titleParts } = require('./focus-window');
 
 const PORT = Number(process.env.AGENT_STATUS_PORT) || 7777;
 // The window size never changes with expand/collapse or bubbles (resizing a transparent window flickers on Windows):
@@ -387,6 +387,7 @@ function registerIpc() {
     buildTrayMenu().popup({ window: win, callback: () => win.webContents.send('menu-closed') });
   });
   ipcMain.on('toggle-notify', (_, id) => store.toggleNotify(id));
+  ipcMain.on('toggle-automin', (_, id) => store.toggleAutoMin(id));
   // Refresh: reconcile the list with open VS Code windows
   ipcMain.handle('refresh', async () => {
     const titles = await listVSCodeTitles();
@@ -410,6 +411,7 @@ function registerIpc() {
       { type: 'separator' },
       { label: 'Show last alert', enabled: canReshow(s), click: () => reshowAlert(s) },
       { label: s.notify ? 'Turn off notifications' : 'Turn on notifications', click: () => store.toggleNotify(id) },
+      { label: 'Minimize VS Code when I send a prompt', type: 'checkbox', checked: store.isAutoMin(s), enabled: !!s.slotKey, click: () => store.toggleAutoMin(id) },
       { label: 'Remove from list', click: () => store.remove(id) },
     ]).popup({ window: win, callback: () => win.webContents.send('menu-closed') });
   });
@@ -424,6 +426,10 @@ app.whenReady().then(() => {
   store.on('change', push);
   store.on('transition', (s) => {
     if (s.notify && (s.status === 'ready' || s.status === 'attention')) notify(s);
+  });
+  // "Minimize VS Code on send": the prompt was just submitted (Enter) → minimize that folder's window
+  store.on('prompt', (s) => {
+    if (store.isAutoMin(s) && s.cwd) minimizeVSCodeWindow(path.basename(s.cwd));
   });
 
   registerIpc();

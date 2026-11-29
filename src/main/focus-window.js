@@ -99,6 +99,15 @@ async function focusVSCodeWindow(folderName, { dry = false } = {}) {
   return code === 0 ? (dry ? 'found' : 'focused') : code === 3 ? 'not-found' : 'error';
 }
 
+// Minimize the VS Code window for a folder (native only: a multi-second PowerShell fallback would be pointless here)
+function minimizeVSCodeWindow(folderName) {
+  if (!native) return false;
+  try {
+    const w = native.findCodeWindow(folderName);
+    return w ? native.minimize(w.hwnd) : false;
+  } catch { return false; }
+}
+
 // Resolves to the open VS Code window titles, or null if they couldn't be read
 async function listVSCodeTitles() {
   if (native) {
@@ -112,4 +121,4 @@ async function listVSCodeTitles() {
 // Folder names appearing in a title (the " - " segments)
 const titleParts = (t) => t.split(' - ').map((s) => s.replace(/^[\s●]+/, '').trim().toLowerCase());
 
-module.exports = { focusVSCodeWindow, listVSCodeTitles, titleParts };
+module.exports = { focusVSCodeWindow, minimizeVSCodeWindow, listVSCodeTitles, titleParts };
