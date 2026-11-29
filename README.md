@@ -41,7 +41,7 @@ npm start
 - **Hover** the session list → expands. Hovering the top bar does not expand it.
 - **Top bar:** drag to move · ⟳ refresh (drops sessions whose VS Code window is gone) · 🌙 dark mode · ⚙ settings (same menu as the tray)
 - **🔔** per session (on by default): alerts on *ready* / *needs attention*.
-- **Click** a row: open that session's VS Code window (🔔 only toggles notifications)
+- **Click** a row: bring that session's VS Code window to the front; if it's already in front, minimize it (🔔 only toggles notifications)
 - **Right-click** a row: open in VS Code · open folder · show last alert again · toggle notifications · minimize VS Code on send · remove from list
 - **Minimize button** (next to 🔔, on by default): that project's VS Code window is minimized the moment you send a prompt (Enter). Remembered per project folder.
 - **Tray icon:** color shows the overall status. Menu (also under ⚙): show/hide, layout (vertical / horizontal), snap to screen edge, always expanded, Claude Code hooks, sound, reset position, launch at login, quit.

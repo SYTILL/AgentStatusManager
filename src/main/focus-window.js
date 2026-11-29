@@ -99,6 +99,23 @@ async function focusVSCodeWindow(folderName, { dry = false } = {}) {
   return code === 0 ? (dry ? 'found' : 'focused') : code === 3 ? 'not-found' : 'error';
 }
 
+// Row click: if that folder's VS Code window was in front → minimize it; otherwise bring it to the front.
+// Resolves to 'minimized' | 'focused' | 'not-found' | 'error'
+async function toggleVSCodeWindow(folderName) {
+  if (native) {
+    try {
+      const w = native.findCodeWindow(folderName);
+      if (!w) return 'not-found';
+      if (native.wasInFront(w.hwnd)) { native.minimize(w.hwnd); return 'minimized'; }
+      native.bringToFront(w.hwnd);
+      return 'focused';
+    } catch { /* fall through */ }
+  }
+  return focusVSCodeWindow(folderName);
+}
+// Called periodically by the main process (see win32.trackForeground)
+function trackForeground(ownPid) { if (native) { try { native.trackForeground(ownPid); } catch { /* ignore */ } } }
+
 // Minimize the VS Code window for a folder (native only: a multi-second PowerShell fallback would be pointless here)
 function minimizeVSCodeWindow(folderName) {
   if (!native) return false;
@@ -121,4 +138,4 @@ async function listVSCodeTitles() {
 // Folder names appearing in a title (the " - " segments)
 const titleParts = (t) => t.split(' - ').map((s) => s.replace(/^[\s●]+/, '').trim().toLowerCase());
 
-module.exports = { focusVSCodeWindow, minimizeVSCodeWindow, listVSCodeTitles, titleParts };
+module.exports = { focusVSCodeWindow, toggleVSCodeWindow, trackForeground, minimizeVSCodeWindow, listVSCodeTitles, titleParts };

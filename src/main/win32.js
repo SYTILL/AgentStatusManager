@@ -84,4 +84,18 @@ function minimize(hwnd) {
   return IsIconic(hwnd);
 }
 
-module.exports = { codeWindows, findCodeWindow, bringToFront, minimize, titleParts };
+// Foreground tracking: clicking the widget makes the widget the foreground window, so to know whether a
+// VS Code window "was in front" we remember the last foreground window that isn't ours.
+const GetForegroundWindow = user32.func('void * __stdcall GetForegroundWindow()');
+const addr = (hwnd) => (hwnd ? koffi.address(hwnd) : 0n);
+let lastExternalFg = 0n;
+function trackForeground(ownPid) {
+  const h = GetForegroundWindow();
+  if (!h) return;
+  const pid = [0];
+  GetWindowThreadProcessId(h, pid);
+  if (pid[0] !== ownPid) lastExternalFg = addr(h);
+}
+const wasInFront = (hwnd) => !IsIconic(hwnd) && addr(hwnd) === lastExternalFg;
+
+module.exports = { codeWindows, findCodeWindow, bringToFront, minimize, trackForeground, wasInFront, titleParts };

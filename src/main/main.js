@@ -6,7 +6,7 @@ const { spawn } = require('child_process');
 const { Store } = require('./store');
 const { startServer } = require('./server');
 const hooksCfg = require('./hooks-config');
-const { focusVSCodeWindow, minimizeVSCodeWindow, listVSCodeTitles, titleParts } = require('./focus-window');
+const { focusVSCodeWindow, toggleVSCodeWindow, trackForeground, minimizeVSCodeWindow, listVSCodeTitles, titleParts } = require('./focus-window');
 
 const PORT = Number(process.env.AGENT_STATUS_PORT) || 7777;
 // The window size never changes with expand/collapse or bubbles (resizing a transparent window flickers on Windows):
@@ -395,7 +395,13 @@ function registerIpc() {
     const open = new Set(titles.flatMap(titleParts));
     return { ok: true, removed: store.reconcile(open) };
   });
-  ipcMain.on('open-vscode', (_, id) => { const s = store.get(id); if (s) openInVSCode(s.cwd); });
+  // Row click: VS Code window in front → minimize it; otherwise open / bring it to the front
+  ipcMain.on('open-vscode', async (_, id) => {
+    const s = store.get(id);
+    if (!s || !s.cwd) return;
+    const r = await toggleVSCodeWindow(path.basename(s.cwd));
+    if (r === 'not-found' || r === 'error') openInVSCode(s.cwd);
+  });
   // Bubble click: go to that session's VS Code window (cwd is a fallback if the session already ended)
   ipcMain.on('bubble-open', (_, id, cwd) => { const s = store.get(id); openInVSCode((s && s.cwd) || cwd); });
   ipcMain.on('set-pinned', (_, v) => { settings.pinned = !!v; saveSettings(); });
@@ -427,6 +433,9 @@ app.whenReady().then(() => {
   store.on('transition', (s) => {
     if (s.notify && (s.status === 'ready' || s.status === 'attention')) notify(s);
   });
+  // Remember the last foreground window that isn't ours (so a row click knows if VS Code was in front)
+  setInterval(() => trackForeground(process.pid), 250);
+
   // "Minimize VS Code on send": the prompt was just submitted (Enter) → minimize that folder's window
   store.on('prompt', (s) => {
     if (store.isAutoMin(s) && s.cwd) minimizeVSCodeWindow(path.basename(s.cwd));
