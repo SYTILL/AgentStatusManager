@@ -104,19 +104,64 @@ function fmtReset(ts) {
   if (d.toDateString() === now.toDateString()) return `at ${timeOf(ts)}`;
   return `${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${timeOf(ts)}`;
 }
-function usageItem(key, label, full) {
+const level = (pct) => (pct >= 95 ? 'hot' : pct >= 80 ? 'warn' : '');
+const fillW = (pct) => Math.max(0, Math.min(100, pct));
+function usageItem(key, label) {
   const u = usage[key];
   if (!u) return '';
-  const lvl = u.pct >= 95 ? 'hot' : u.pct >= 80 ? 'warn' : '';
-  const tip = [`${full}: ${u.pct}%`, u.resetsAt ? `Resets ${fmtReset(u.resetsAt)}` : '', usage.fetchedAt ? `Updated ${timeOf(usage.fetchedAt)}` : '']
-    .filter(Boolean).join('\n');
-  return `<div class="u ${lvl}" title="${esc(tip)}"><span class="ulab">${label}</span>
-    <div class="utrack"><div class="ufill" style="width:${Math.max(0, Math.min(100, u.pct))}%"></div></div><span class="upct">${u.pct}%</span></div>`;
+  return `<div class="u ${level(u.pct)}"><span class="ulab">${label}</span>
+    <div class="utrack"><div class="ufill" style="width:${fillW(u.pct)}%"></div></div><span class="upct">${u.pct}%</span></div>`;
+}
+
+// Hover details for the usage bars — same card style as a session's popover
+const upop = $('upop');
+function usageCard() {
+  const row = (key, full) => {
+    const u = usage[key];
+    if (!u) return '';
+    return `<div class="uprow ${level(u.pct)}">
+      <div class="uph"><span>${full}</span><span class="upct">${u.pct}%</span></div>
+      <div class="utrack"><div class="ufill" style="width:${fillW(u.pct)}%"></div></div>
+      ${u.resetsAt ? `<div class="uprst">Resets ${esc(fmtReset(u.resetsAt))}</div>` : ''}
+    </div>`;
+  };
+  const worst = Math.max(usage.session?.pct ?? 0, usage.week?.pct ?? 0);
+  return `<div class="card upcard ${level(worst)}">
+    <div class="cst">Plan usage</div>
+    ${row('session', 'Session (5hr)')}
+    ${row('week', 'Weekly (7 day)')}
+    ${usage.fetchedAt ? `<div class="cm" style="margin-top:7px">Updated ${esc(timeOf(usage.fetchedAt))}</div>` : ''}
+  </div>`;
+}
+function showUsagePop(anchor) {
+  if (!hasUsage()) return;
+  upop.innerHTML = usageCard();
+  upop.classList.add('show');
+  const a = anchor.getBoundingClientRect(), w = upop.offsetWidth, h = upop.offsetHeight;
+  let left, top;
+  if (isH()) {
+    // under the usage bars, like a segment's popover
+    left = a.left + a.width / 2 - w / 2;
+    top = a.bottom + 6;
+  } else {
+    // beside the dock (the side bubbles use), bottom-aligned with the usage line
+    const d = dock.getBoundingClientRect();
+    left = cfg.side === 'left' ? d.right + 10 : d.left - 10 - w;
+    top = a.bottom - h;
+  }
+  upop.style.left = `${Math.max(4, Math.min(window.innerWidth - w - 4, left))}px`;
+  upop.style.top = `${Math.max(4, top)}px`;
+}
+for (const el of document.querySelectorAll('.usage')) {
+  el.addEventListener('mouseenter', () => showUsagePop(el));
+  el.addEventListener('mouseleave', () => upop.classList.remove('show'));
 }
 function renderUsage() {
   const on = hasUsage();
   document.body.classList.toggle('has-usage', on);
-  const html = on ? usageItem('session', '5h', 'Session (5hr)') + usageItem('week', '7d', 'Weekly (7 day)') : '';
+  const html = on ? usageItem('session', '5h') + usageItem('week', '7d') : '';
+  // keep an open hover card in sync with fresh numbers
+  if (upop.classList.contains('show')) { if (on) upop.innerHTML = usageCard(); else upop.classList.remove('show'); }
   $('vusage').innerHTML = html;
   $('husage').innerHTML = html;
   sizeBar();

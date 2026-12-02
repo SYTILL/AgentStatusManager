@@ -423,7 +423,9 @@ function registerIpc() {
   ipcMain.on('toggle-automin', (_, id) => store.toggleAutoMin(id));
   // Refresh: reconcile the list with open VS Code windows
   ipcMain.handle('refresh', async () => {
+    const usageDone = refreshUsage(); // ⟳ also refreshes the plan usage
     const titles = await listVSCodeTitles();
+    await usageDone;
     if (!titles) return { ok: false };
     const open = new Set(titles.flatMap(titleParts));
     return { ok: true, removed: store.reconcile(open) };
