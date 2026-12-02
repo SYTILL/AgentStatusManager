@@ -95,10 +95,39 @@ function renderHorizontal(names) {
   }
   sizeBar();
 }
-// Bar width grows with the number of sessions; cards line up under the segments
+// ---- plan usage (5h / 7d), like /usage ----
+let usage = null;
+const hasUsage = () => cfg.showUsage !== false && !!usage && !!(usage.session || usage.week);
+const timeOf = (ts) => new Date(ts).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+function fmtReset(ts) {
+  const d = new Date(ts), now = new Date();
+  if (d.toDateString() === now.toDateString()) return `at ${timeOf(ts)}`;
+  return `${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${timeOf(ts)}`;
+}
+function usageItem(key, label, full) {
+  const u = usage[key];
+  if (!u) return '';
+  const lvl = u.pct >= 95 ? 'hot' : u.pct >= 80 ? 'warn' : '';
+  const tip = [`${full}: ${u.pct}%`, u.resetsAt ? `Resets ${fmtReset(u.resetsAt)}` : '', usage.fetchedAt ? `Updated ${timeOf(usage.fetchedAt)}` : '']
+    .filter(Boolean).join('\n');
+  return `<div class="u ${lvl}" title="${esc(tip)}"><span class="ulab">${label}</span>
+    <div class="utrack"><div class="ufill" style="width:${Math.max(0, Math.min(100, u.pct))}%"></div></div><span class="upct">${u.pct}%</span></div>`;
+}
+function renderUsage() {
+  const on = hasUsage();
+  document.body.classList.toggle('has-usage', on);
+  const html = on ? usageItem('session', '5h', 'Session (5hr)') + usageItem('week', '7d', 'Weekly (7 day)') : '';
+  $('vusage').innerHTML = html;
+  $('husage').innerHTML = html;
+  sizeBar();
+  reportSize();
+}
+
+// Bar width grows with the number of sessions (+ room for the usage bars); cards line up under the segments
 function sizeBar() {
   const n = Math.max(1, sessions.length);
-  const w = Math.max(380, Math.min(1000, 140 + n * 150));
+  const extra = hasUsage() ? 230 : 0;
+  const w = Math.max(380 + extra, Math.min(1000 + extra, 140 + n * 150 + extra));
   hwrap.style.width = `${w}px`;
   requestAnimationFrame(() => {
     hcards.style.paddingLeft = `${segs.offsetLeft}px`;
@@ -251,8 +280,7 @@ function applySettings(s) {
     hoverOpen = false;
   }
   syncWide();
-  sizeBar();
-  reportSize();
+  renderUsage(); // (also resizes the bar and reports the size)
 }
 
 // vertical: window height = dock height when expanded (rows 50px), so it doesn't change on expand/collapse
@@ -261,7 +289,8 @@ const ROW_WIDE = 50, ROW = 24;
 function reportSize() {
   const n = list.querySelectorAll('.item').length;
   const top = $('top').offsetHeight || 20;
-  api.contentSize({ h: 2 + top + 4 + (n ? n * ROW_WIDE : ROW) + 2, w: hwrap.offsetWidth || 600 });
+  const usageH = hasUsage() ? $('vusage').offsetHeight || 20 : 0;
+  api.contentSize({ h: 2 + top + 4 + (n ? n * ROW_WIDE : ROW) + usageH + 2, w: hwrap.offsetWidth || 600 });
 }
 
 // ---- alert bubbles ----
@@ -396,8 +425,10 @@ api.onAlert((a) => { showBubble(a); playSound(a.status, a.sound); });
 api.onPlaySound(({ kind, sound }) => playSound(kind, sound));
 api.onSessions((d) => { sessions = d; render(); pruneBubbles(); layoutBubbles(); });
 api.onSettings(applySettings);
-api.init().then(({ sessions: s, settings }) => {
+api.onUsage((u) => { usage = u; renderUsage(); });
+api.init().then(({ sessions: s, settings, usage: u }) => {
   sessions = s;
+  usage = u || null;
   // apply "Always expanded" without the open animation on startup
   dock.style.transition = 'none';
   applySettings(settings);

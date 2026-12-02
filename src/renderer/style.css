@@ -136,6 +136,22 @@ body[data-layout="vertical"] .hwrap{display:none}
 .hcard.link{cursor:pointer}
 .hcard:hover{border-color:color-mix(in srgb,var(--c) 45%,var(--line))}
 
+/* ---- plan usage (5h / 7d) ---- */
+.usage{display:none}
+body.has-usage .usage{display:grid}
+.u{--u:var(--accent);display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px;min-width:0}
+.u.warn{--u:var(--working)}
+.u.hot{--u:var(--attention)}
+.ulab{font-size:10px;font-weight:700;color:var(--sub)}
+.utrack{position:relative;height:4px;border-radius:4px;background:var(--line);overflow:hidden;min-width:20px}
+.ufill{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--u);transition:width .4s var(--ease)}
+.upct{font-family:"Cascadia Code",Consolas,monospace;font-size:10px;font-weight:700;color:var(--u);font-variant-numeric:tabular-nums}
+/* vertical: one line under the session list, two bars side by side */
+/* (fills the dock's width, so it follows the expand/collapse animation) */
+.vusage{grid-template-columns:1fr 1fr;gap:10px;padding:5px 10px 6px;border-top:1px solid var(--line);background:var(--topbg)}
+/* horizontal: inside the bar, before the tool buttons */
+.husage{flex:none;grid-template-columns:96px 96px;gap:10px;align-items:center;height:100%;padding:0 10px;border-left:1px solid var(--line)}
+
 /* ---- alert bubbles ---- */
 /* The layer hugs the dock's inner edge and follows the expand/collapse animation */
 .bubbles{position:absolute;top:0;width:250px;height:0;pointer-events:none;z-index:10}

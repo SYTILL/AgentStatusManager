@@ -55,6 +55,12 @@ Alerts:
 - **Sound** (tray → Sound): on/off, volume, built-in tones or your own audio file per status (mp3 / wav / ogg / m4a), and test buttons. Built-in: two soft rising notes for *ready*, three short beeps for *needs attention*.
 - Alerts don't go through Windows notifications, so Focus / Do Not Disturb doesn't silence them; turn the sound off in the tray menu if needed.
 
+Plan usage (like `/usage`):
+
+- **5h** (5-hour session) and **7d** (weekly) usage bars: at the right end of the horizontal bar, or one line at the bottom of the vertical dock. Hover for the reset time. Blue < 80% · orange ≥ 80% · red ≥ 95%.
+- Refreshed every 5 minutes while a session is running and once when a session finishes; never while everything is idle (the last value is cached).
+- Uses the same endpoint Claude Code calls, with the login token in `~/.claude/.credentials.json` (sent only to api.anthropic.com). It isn't a documented public API, so if it stops working the bars just hide. Toggle with ⚙ → *Show usage*.
+
 Timers:
 
 - **Run timer** (always visible): time since the prompt was submitted; after it finishes, `✓ 4m 12s` shows how long the run took.

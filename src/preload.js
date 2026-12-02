@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('api', {
   init: () => ipcRenderer.invoke('init'),
   onSessions: (cb) => ipcRenderer.on('sessions', (_, d) => cb(d)),
   onSettings: (cb) => ipcRenderer.on('settings', (_, d) => cb(d)),
+  onUsage: (cb) => ipcRenderer.on('usage', (_, d) => cb(d)),
   onMenuClosed: (cb) => ipcRenderer.on('menu-closed', () => cb()),
   setIgnoreMouse: (v) => ipcRenderer.send('set-ignore', v),
   contentSize: (size) => ipcRenderer.send('content-size', size),

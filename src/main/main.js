@@ -6,6 +6,7 @@ const { spawn } = require('child_process');
 const { Store } = require('./store');
 const { startServer } = require('./server');
 const hooksCfg = require('./hooks-config');
+const { fetchUsage } = require('./usage');
 const { focusVSCodeWindow, toggleVSCodeWindow, trackForeground, minimizeVSCodeWindow, listVSCodeTitles, titleParts } = require('./focus-window');
 
 const PORT = Number(process.env.AGENT_STATUS_PORT) || 7777;
@@ -40,7 +41,8 @@ const SOUND_DEFAULTS = { enabled: true, volume: 0.6, readyFile: null, attentionF
 // snap: stick to the screen edge (left/right for vertical, top for horizontal); off = stays where dropped
 // pinned: "Always expanded"
 // vertical position: side, y, vx (window x when not snapped) · horizontal position: hx (bar center x), hy (y when not snapped)
-const DEFAULTS = { layout: 'vertical', snap: true, side: 'right', y: null, vx: null, hx: null, hy: null, pinned: false, theme: 'light' };
+// showUsage: plan usage bars (5-hour session / 7-day weekly, like /usage)
+const DEFAULTS = { layout: 'vertical', snap: true, side: 'right', y: null, vx: null, hx: null, hy: null, pinned: false, theme: 'light', showUsage: true };
 function loadSettings() {
   let s;
   try { s = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; }
@@ -124,7 +126,7 @@ function snap() {
   layout();
 }
 
-const viewSettings = () => ({ layout: settings.layout, side: settings.side, snap: settings.snap, pinned: settings.pinned, theme: settings.theme });
+const viewSettings = () => ({ layout: settings.layout, side: settings.side, snap: settings.snap, pinned: settings.pinned, theme: settings.theme, showUsage: settings.showUsage });
 function sendSettings() {
   if (win && !win.isDestroyed()) win.webContents.send('settings', viewSettings());
 }
@@ -198,6 +200,10 @@ function buildTrayMenu() {
     },
     { label: 'Snap to screen edge', type: 'checkbox', checked: settings.snap, click: (mi) => setOption('snap', mi.checked) },
     { label: 'Always expanded', type: 'checkbox', checked: !!settings.pinned, click: (mi) => setOption('pinned', mi.checked) },
+    {
+      label: 'Show usage (5h / 7d)', type: 'checkbox', checked: settings.showUsage !== false,
+      click: (mi) => { setOption('showUsage', mi.checked); if (mi.checked && !usage) refreshUsage(); },
+    },
     { type: 'separator' },
     {
       label: `Claude Code hooks (${hs.installed ? (hs.broken ? 'broken path' : 'installed') : 'not installed'})`,
@@ -292,6 +298,33 @@ function push() {
 }
 
 // ---------- alerts: speech bubble beside the widget + sound (instead of Windows notifications) ----------
+// ---------- plan usage (5h / 7d) ----------
+// The last value is cached on disk so it shows right away after a restart, even before the next refresh.
+const USAGE_EVERY = 5 * 60 * 1000;
+const usageFile = () => path.join(app.getPath('userData'), 'usage.json');
+let usage = null;
+let usageFetchedAt = 0;
+let usageBusy = false;
+function loadUsageCache() {
+  try { usage = JSON.parse(fs.readFileSync(usageFile(), 'utf8')); } catch { usage = null; }
+}
+const anyRunning = () => store.list().some((s) => s.status === 'working' || s.status === 'attention');
+async function refreshUsage() {
+  if (settings.showUsage === false || usageBusy) return;
+  usageBusy = true;
+  try {
+    const u = await fetchUsage();
+    if (u) {
+      usage = u;
+      try { fs.writeFileSync(usageFile(), JSON.stringify(u)); } catch { /* ignore */ }
+      if (win && !win.isDestroyed()) win.webContents.send('usage', usage);
+    }
+  } finally {
+    usageFetchedAt = Date.now();
+    usageBusy = false;
+  }
+}
+
 // Last alert per session, so a dismissed bubble can be shown again from the row's right-click menu
 const lastAlerts = new Map();
 function notify(s) {
@@ -376,7 +409,7 @@ function soundMenu() {
 
 // ---------- IPC ----------
 function registerIpc() {
-  ipcMain.handle('init', () => ({ sessions: store.list(), settings: viewSettings() }));
+  ipcMain.handle('init', () => ({ sessions: store.list(), settings: viewSettings(), usage }));
   ipcMain.on('set-ignore', (_, v) => { if (win) win.setIgnoreMouseEvents(!!v, { forward: true }); });
   ipcMain.on('content-size', (_, size) => {
     const nh = Math.ceil((size && size.h) || contentH), nw = Math.ceil((size && size.w) || barW);
@@ -426,10 +459,19 @@ function registerIpc() {
 // ---------- boot ----------
 app.whenReady().then(() => {
   settings = loadSettings();
+  loadUsageCache();
   ensureHookScript();
   autoSetupHooks();
   store = new Store(path.join(app.getPath('userData'), 'sessions.json'));
   store.on('change', push);
+  // Usage: refresh every 5 min while something is running, once when a session finishes, never while all idle
+  setInterval(() => {
+    if (anyRunning() && Date.now() - usageFetchedAt >= USAGE_EVERY) refreshUsage();
+  }, 30 * 1000);
+  store.on('transition', (s) => {
+    if (s.status === 'ready') setTimeout(refreshUsage, 2000);
+  });
+
   store.on('transition', (s) => {
     if (s.notify && (s.status === 'ready' || s.status === 'attention')) notify(s);
   });
