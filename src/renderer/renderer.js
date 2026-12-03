@@ -172,7 +172,9 @@ function renderUsage() {
 function sizeBar() {
   const n = Math.max(1, sessions.length);
   const extra = hasUsage() ? 230 : 0;
-  const w = Math.max(380 + extra, Math.min(1000 + extra, 140 + n * 150 + extra));
+  // ~150px per session so names stay readable; capped only by the screen width
+  const maxW = Math.max(600, (window.screen.availWidth || 1920) - 60);
+  const w = Math.max(380 + extra, Math.min(maxW, 140 + n * 150 + extra));
   hwrap.style.width = `${w}px`;
   requestAnimationFrame(() => {
     hcards.style.paddingLeft = `${segs.offsetLeft}px`;

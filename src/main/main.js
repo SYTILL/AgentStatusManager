@@ -66,7 +66,8 @@ function layout() {
   let x, y, w, h;
   if (settings.layout === 'horizontal') {
     // The bar is centered in the window; the window may hang off-screen by its transparent margin
-    w = H_WIN_W;
+    // wide enough for the bar (it grows with the number of sessions), never wider than the screen
+    w = Math.min(wa.width, Math.max(H_WIN_W, barW + 60));
     h = Math.min(H_WIN_H, wa.height);
     const cx = settings.hx == null ? wa.x + wa.width / 2 : settings.hx;
     const slack = Math.max(0, Math.floor((w - barW) / 2));
