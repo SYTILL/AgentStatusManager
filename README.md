@@ -42,6 +42,7 @@ npm start
 - **Top bar:** drag to move · ⟳ refresh (drops sessions whose VS Code window is gone) · 🌙 dark mode · ⚙ settings (same menu as the tray)
 - **🔔** per session (on by default): alerts on *ready* / *needs attention*.
 - **Click** a row: bring that session's VS Code window to the front; if it's already in front, minimize it (🔔 only toggles notifications)
+- **Subagents** never get a row of their own: their activity shows on the parent session (which stays *Working* while they run), with a **+N** badge for the number running.
 - **Right-click** a row: open in VS Code · open folder · show last alert again · toggle notifications · minimize VS Code on send · remove from list
 - **Minimize button** (next to 🔔, on by default): that project's VS Code window is minimized the moment you send a prompt (Enter). Remembered per project folder.
 - **Tray icon:** color shows the overall status. Menu (also under ⚙): show/hide, layout (vertical / horizontal), snap to screen edge, always expanded, Claude Code hooks, sound, reset position, launch at login, quit.
@@ -58,6 +59,7 @@ Alerts:
 Plan usage (like `/usage`):
 
 - **5h** (5-hour session) and **7d** (weekly) usage bars: at the right end of the horizontal bar, or one line at the bottom of the vertical dock. Hover for the reset time. Blue < 80% · orange ≥ 80% · red ≥ 95%.
+- A **"now" tick** on each bar marks how much of the window has passed: if the bar runs past it, you are using faster than time. The hover card adds a pace badge (*+23% ahead of time* / *31% under pace* / *On pace*) and a projection at the current average rate (*Limit in ~31m* / *Ends at ~46%*). The tick moves every 5 minutes.
 - Refreshed every 5 minutes while a session is running and once when a session finishes; never while everything is idle (the last value is cached).
 - Uses the same endpoint Claude Code calls, with the login token in `~/.claude/.credentials.json` (sent only to api.anthropic.com). It isn't a documented public API, so if it stops working the bars just hide. Toggle with ⚙ → *Show usage*.
 

@@ -34,10 +34,18 @@ function firstSentence(s) {
   return trunc(oneLine(m ? m[0] : line), 120);
 }
 
+// Full final answer kept for the phone app
+const capText = (t) => { t = String(t || ''); return t.length > 20000 ? t.slice(0, 20000) + '\n…' : t; };
+
 function describeTool(name, input) {
   name = String(name || 'Tool');
   if (name.startsWith('mcp__')) name = name.split('__').pop();
   const i = input || {};
+  if (name === 'AskUserQuestion') {
+    const q = Array.isArray(i.questions) && i.questions[0] && i.questions[0].question;
+    return q ? `Question: ${trunc(oneLine(q), 70)}` : 'Question for you';
+  }
+  if (name === 'ExitPlanMode') return 'Plan ready for approval';
   let a = '';
   if (i.file_path || i.notebook_path) a = path.basename(i.file_path || i.notebook_path);
   else a = i.command || i.pattern || i.url || i.query || i.description || '';
@@ -47,6 +55,13 @@ function describeTool(name, input) {
 
 // Tools that wait for the user's answer → needs attention
 const ASKS_USER = new Set(['AskUserQuestion', 'ExitPlanMode']);
+
+// <project dir>/<parent session id>/subagents/agent-<agent id>.jsonl
+const SUBAGENT_PATH = /[\\/]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})[\\/]subagents[\\/]agent-([^\\/]+?)\.jsonl$/i;
+const subagentsLine = (s) => {
+  const n = (s.subagents || []).length;
+  return n ? `↳ ${n} subagent${n > 1 ? 's' : ''} running` : '';
+};
 
 function isIdlePrompt(p) {
   return p.notification_type === 'idle_prompt' || /waiting for your input/i.test(p.message || '');
@@ -73,6 +88,12 @@ class Store extends EventEmitter {
   _load() {
     try {
       for (const s of JSON.parse(fs.readFileSync(this.file, 'utf8'))) {
+        // Older versions: a subagent could show up as its own row, or overwrite its parent's transcript path
+        if (s.transcriptPath && SUBAGENT_PATH.test(s.transcriptPath)) {
+          const m = SUBAGENT_PATH.exec(s.transcriptPath);
+          if (s.id !== m[1]) continue; // a subagent's own row → drop it
+          s.transcriptPath = s.transcriptPath.replace(/[\\/]subagents[\\/]agent-[^\\/]+\.jsonl$/i, '.jsonl');
+        }
         if (s.sessionAccumMs === undefined) { // migrate data from the old format
           const ran = s.lastDurationMs != null || s.runStartedAt;
           s.sessionAccumMs = 0;
@@ -180,6 +201,20 @@ class Store extends EventEmitter {
     return removed;
   }
 
+  // A message from the phone just woke the session (no UserPromptSubmit fires for it)
+  remoteWake(id, text, at = Date.now()) {
+    const s = this.sessions.get(id);
+    if (!s) return;
+    s.updatedAt = at;
+    s.runStartedAt = at;
+    s.summary = `📱 ${firstLine(text)}`;
+    s.detail = '';
+    s.lastMessage = '';
+    if (s._tx) s._tx.lastText = '';
+    this._setStatus(s, 'working');
+    this._changed();
+  }
+
   get(id) { return this.sessions.get(id); }
   remove(id) {
     const s = this.sessions.get(id);
@@ -247,15 +282,21 @@ class Store extends EventEmitter {
   }
 
   handle(event, p, at = Date.now()) {
-    const id = p && p.session_id;
+    let id = p && p.session_id;
     if (!id) return;
+    // Subagents never get a row of their own: they share the parent's session_id (plus agent_id), and their
+    // transcript lives under <parent id>/subagents/. Their activity is folded into the parent's row.
+    const subPath = SUBAGENT_PATH.exec(String(p.transcript_path || ''));
+    if (subPath) id = subPath[1];
+    const fromSub = !!(p.agent_id || p.agent_type || subPath) || event === 'SubagentStart' || event === 'SubagentStop';
+    const agentId = p.agent_id || (subPath && subPath[2]) || 'subagent';
     let s = this.sessions.get(id);
 
     if (event === 'SessionEnd') {
-      if (s) { this._deleteSession(s, at); this._changed(); }
+      if (s && !fromSub) { this._deleteSession(s, at); this._changed(); }
       return;
     }
-    const known = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop'];
+    const known = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PermissionRequest', 'Notification', 'Stop', 'SubagentStart', 'SubagentStop'];
     if (!known.includes(event)) return;
 
     if (!s) {
@@ -270,11 +311,14 @@ class Store extends EventEmitter {
     }
     // The hook cwd is the *current* folder (it changes when the agent cd's), so only the first value is used;
     // once the transcript is readable, the start folder recorded there takes precedence
-    if (p.cwd && !s.cwd) this._setRoot(s, p.cwd, at);
-    if (p.transcript_path) s.transcriptPath = p.transcript_path;
+    // (a subagent's cwd / transcript must not replace the parent's)
+    if (p.cwd && !s.cwd && !fromSub) this._setRoot(s, p.cwd, at);
+    if (p.transcript_path && !fromSub) s.transcriptPath = p.transcript_path;
     s.updatedAt = at;
     this._refresh(s);
     this._assignSlot(s, at, event === 'SessionStart');
+
+    if (fromSub) { this._handleSubagent(s, event, p, agentId, at); this._changed(); return; }
 
     switch (event) {
       case 'SessionStart':
@@ -282,9 +326,11 @@ class Store extends EventEmitter {
         break;
 
       case 'UserPromptSubmit':
+        s.parentDone = false;
         s.runStartedAt = at;
         s.summary = firstLine(p.prompt) || s.summary;
         s.detail = '';
+        s.lastMessage = '';
         if (s._tx) s._tx.lastText = '';
         this._setStatus(s, 'working');
         this.emit('prompt', s); // the user just sent a prompt (used for "minimize VS Code on send")
@@ -294,6 +340,12 @@ class Store extends EventEmitter {
         if (!s.runStartedAt) s.runStartedAt = at;
         s.detail = describeTool(p.tool_name, p.tool_input);
         this._setStatus(s, ASKS_USER.has(p.tool_name) ? 'attention' : 'working');
+        break;
+
+      // A permission prompt is about to appear (also forwarded to the phone by hooks/remote.js)
+      case 'PermissionRequest':
+        s.detail = describeTool(p.tool_name, p.tool_input);
+        this._setStatus(s, 'attention');
         break;
 
       case 'PostToolUse':
@@ -307,17 +359,26 @@ class Store extends EventEmitter {
         break;
 
       case 'Stop': {
+        // Background subagents still running → the session is still working; it turns ready when the last one stops
+        if (s.subagents && s.subagents.length) {
+          const full = p.last_assistant_message || (s._tx && s._tx.lastText) || '';
+          if (full) { s.summary = firstSentence(full); s.lastMessage = capText(full); }
+          s.parentDone = true;
+          s.detail = subagentsLine(s);
+          break;
+        }
         this._endRun(s, at);
         s.detail = '';
         const direct = p.last_assistant_message;
-        if (direct) s.summary = firstSentence(direct);
-        else if (s._tx && s._tx.lastText) s.summary = firstSentence(s._tx.lastText);
+        const full = direct || (s._tx && s._tx.lastText) || '';
+        if (full) { s.summary = firstSentence(full); s.lastMessage = capText(full); }
         this._setStatus(s, 'ready');
         // The transcript may not have the final message flushed yet → read once more shortly after
         if (!direct) {
           setTimeout(() => {
             if (s.status === 'ready' && this._refresh(s) && s._tx.lastText) {
               s.summary = firstSentence(s._tx.lastText);
+              s.lastMessage = capText(s._tx.lastText);
               this._changed();
             }
           }, 1200);
@@ -326,6 +387,52 @@ class Store extends EventEmitter {
       }
     }
     this._changed();
+  }
+
+  // Activity from inside a subagent, shown on the parent's row: while subagents run, the parent counts as working.
+  // Subagents are counted only from SubagentStart → SubagentStop, so a missed start never leaves a row stuck.
+  _handleSubagent(s, event, p, agentId, at) {
+    s.subagents = s.subagents || [];
+    s.subagentTypes = s.subagentTypes || {};
+    if (p.agent_type) s.subagentTypes[agentId] = p.agent_type;
+    const label = s.subagentTypes[agentId] || p.agent_type || 'subagent';
+    const working = () => { if (!s.runStartedAt) s.runStartedAt = at; this._setStatus(s, 'working'); };
+    switch (event) {
+      case 'SubagentStart':
+        if (!s.subagents.includes(agentId)) s.subagents.push(agentId);
+        s.detail = `↳ ${label}`;
+        if (s.status !== 'attention') working();
+        break;
+      case 'SubagentStop':
+        s.subagents = s.subagents.filter((k) => k !== agentId);
+        delete s.subagentTypes[agentId];
+        if (s.subagents.length) { s.detail = subagentsLine(s); break; }
+        s.detail = '';
+        // the parent already finished its turn and was only waiting on background subagents → now it's ready
+        if (s.parentDone) {
+          s.parentDone = false;
+          this._endRun(s, at);
+          this._setStatus(s, 'ready');
+        }
+        break;
+      case 'PreToolUse':
+        s.detail = `↳ ${label} · ${describeTool(p.tool_name, p.tool_input)}`;
+        if (s.status !== 'attention') working();
+        break;
+      case 'PostToolUse':
+        if (s.status !== 'working') working();
+        break;
+      case 'PermissionRequest':
+        s.detail = `↳ ${label} · ${describeTool(p.tool_name, p.tool_input)}`;
+        this._setStatus(s, 'attention');
+        break;
+      case 'Notification':
+        if (isIdlePrompt(p)) break;
+        s.detail = oneLine(p.message) || 'Needs your attention';
+        this._setStatus(s, 'attention');
+        break;
+      // SessionStart / UserPromptSubmit / Stop from inside a subagent: nothing to show
+    }
   }
 
   _sweep() {
@@ -348,6 +455,8 @@ class Store extends EventEmitter {
         const last = Math.max(s.updatedAt, (t && t.mtime) || 0);
         if (now - last > STALE_WORKING) {
           this._endRun(s, last);
+          s.subagents = []; // (a SubagentStop may have been missed)
+          s.parentDone = false;
           this._setStatus(s, 'idle', false, last);
           ch = true;
         }

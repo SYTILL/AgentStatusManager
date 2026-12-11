@@ -78,4 +78,58 @@ function totals(tx) {
   return t;
 }
 
-module.exports = { newState, readNew, totals };
+// Recent conversation for the phone app: user prompts, assistant text and one-line tool calls.
+// Reads only the tail of the file (transcripts can be many MB).
+const TAIL = 3 * 1024 * 1024;
+// Tags the IDE / harness wraps around injected context (system reminders, IDE selection, ...)
+const stripTags = (t) => String(t || '')
+  .replace(/<([a-zA-Z][\w-]*)(\s[^>]*)?>[\s\S]*?<\/\1>/g, '')
+  .replace(/<[a-zA-Z][\w-]*(\s[^>]*)?\/>/g, '')
+  .trim();
+
+function readHistory(file, limit = 60, describeTool = (n) => n) {
+  let buf;
+  try {
+    const st = fs.statSync(file);
+    const start = Math.max(0, st.size - TAIL);
+    const fd = fs.openSync(file, 'r');
+    try {
+      buf = Buffer.alloc(st.size - start);
+      fs.readSync(fd, buf, 0, buf.length, start);
+    } finally { fs.closeSync(fd); }
+  } catch { return []; }
+  const lines = buf.toString('utf8').split('\n');
+  if (buf.length >= TAIL) lines.shift(); // first line is probably cut
+  const out = [];
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let o;
+    try { o = JSON.parse(line); } catch { continue; }
+    const m = o.message;
+    if (!m || o.isMeta || o.isSidechain || o.isCompactSummary || o.isVisibleInTranscriptOnly) continue;
+    const at = o.timestamp ? Date.parse(o.timestamp) : 0;
+    if (o.type === 'user') {
+      const c = m.content;
+      const txt = typeof c === 'string' ? c
+        : Array.isArray(c) ? c.filter((b) => b && b.type === 'text').map((b) => b.text).join('\n') : '';
+      const clean = stripTags(txt);
+      if (!clean || clean.startsWith('[Request interrupted')) continue;
+      out.push({ role: 'user', text: clean, at });
+    } else if (o.type === 'assistant' && Array.isArray(m.content)) {
+      for (const b of m.content) {
+        if (b && b.type === 'text' && b.text && b.text.trim()) out.push({ role: 'assistant', text: b.text.trim(), at });
+        else if (b && b.type === 'tool_use') out.push({ role: 'tool', text: describeTool(b.name, b.input), at });
+      }
+    }
+  }
+  // Merge consecutive tool lines into one entry so they don't flood the view
+  const merged = [];
+  for (const e of out) {
+    const prev = merged[merged.length - 1];
+    if (e.role === 'tool' && prev && prev.role === 'tool') prev.text += '\n' + e.text;
+    else merged.push({ ...e });
+  }
+  return merged.slice(-limit).map((e) => ({ ...e, text: e.text.length > 8000 ? e.text.slice(0, 8000) + '\n…' : e.text }));
+}
+
+module.exports = { newState, readNew, totals, readHistory };

@@ -4,6 +4,11 @@ const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const { Store } = require('./store');
+// Phone remote control is switched off for now. The code is kept (remote.js, hooks/remote.js, the pairing
+// window below); set this to true — and uncomment the remote hooks in hooks-config.js — to bring it back.
+const MOBILE_ENABLED = false;
+const { Remote, DEFAULT_PORT } = MOBILE_ENABLED ? require('./remote') : { Remote: null, DEFAULT_PORT: 7778 };
+const QRCode = MOBILE_ENABLED ? require('qrcode') : null;
 const { startServer } = require('./server');
 const hooksCfg = require('./hooks-config');
 const { fetchUsage } = require('./usage');
@@ -30,13 +35,15 @@ app.setPath('userData', path.join(app.getPath('appData'), 'agent-status-manager'
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 app.setAppUserModelId(app.isPackaged ? 'com.agentstatus.manager' : process.execPath);
 
-let win, tray, store, settings;
+let win, tray, store, settings, remote, pairWin;
 let contentH = 60;   // vertical: expanded dock height
 let barW = 600;      // horizontal: bar width
 
 // ---------- settings ----------
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const SOUND_DEFAULTS = { enabled: true, volume: 0.6, readyFile: null, attentionFile: null };
+// Phone remote control (see remote.js). Off until the user turns it on.
+const MOBILE_DEFAULTS = { enabled: false, port: DEFAULT_PORT, push: true, token: null, pushTokens: [] };
 // layout: 'vertical' (side dock) | 'horizontal' (top bar)
 // snap: stick to the screen edge (left/right for vertical, top for horizontal); off = stays where dropped
 // pinned: "Always expanded"
@@ -48,6 +55,7 @@ function loadSettings() {
   try { s = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) }; }
   catch { s = { ...DEFAULTS }; }
   s.sound = { ...SOUND_DEFAULTS, ...(s.sound || {}) };
+  s.mobile = { ...MOBILE_DEFAULTS, ...(s.mobile || {}) };
   return s;
 }
 function saveSettings() {
@@ -215,6 +223,7 @@ function buildTrayMenu() {
       ],
     },
     soundMenu(),
+    ...(MOBILE_ENABLED ? [phoneMenu()] : []),
     {
       label: 'Reset position',
       click: () => { Object.assign(settings, { side: 'right', y: null, vx: null, hx: null, hy: null }); saveSettings(); sendSettings(); layout(); },
@@ -236,14 +245,15 @@ function toggleWindow() {
 // ---------- Claude Code hook integration ----------
 // In the exe, report.js lives inside asar where external node can't run it → copy it to the userData folder
 const BUNDLED_HOOK = path.join(__dirname, '..', '..', 'hooks', 'report.js');
+const BUNDLED_HOOKS = ['report.js', 'remote.js'];
 const hookScript = () => (app.isPackaged ? path.join(app.getPath('userData'), 'hooks', 'report.js') : BUNDLED_HOOK);
 
 function ensureHookScript() {
   if (!app.isPackaged) return;
   try {
-    const dst = hookScript();
-    fs.mkdirSync(path.dirname(dst), { recursive: true });
-    fs.writeFileSync(dst, fs.readFileSync(BUNDLED_HOOK));
+    const dir = path.dirname(hookScript());
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of BUNDLED_HOOKS) fs.writeFileSync(path.join(dir, f), fs.readFileSync(path.join(path.dirname(BUNDLED_HOOK), f)));
   } catch (e) { console.error('hook copy failed', e); }
 }
 
@@ -265,6 +275,8 @@ function installHooks(silent) {
 function autoSetupHooks() {
   const st = hooksStatus();
   if (st.broken || (!st.installed && !settings.hooksSetupDone && app.isPackaged)) installHooks(true);
+  // Installed by an older version (no phone hooks yet) → add them
+  else if (st.installed && !hooksCfg.isCurrent()) installHooks(true);
   if (!settings.hooksSetupDone) { settings.hooksSetupDone = true; saveSettings(); }
 }
 
@@ -408,6 +420,78 @@ function soundMenu() {
   };
 }
 
+// ---------- phone remote control ----------
+function startPhoneServer() {
+  remote.start((err) => {
+    new Notification({
+      title: 'Agent Status',
+      body: err.code === 'EADDRINUSE' ? `Phone access: port ${remote.port} is already in use.` : `Phone access failed: ${err.message}`,
+    }).show();
+  });
+}
+
+function phoneMenu() {
+  const m = settings.mobile;
+  const n = (m.pushTokens || []).length;
+  return {
+    label: `Phone remote${m.enabled ? ' (on)' : ''}`,
+    submenu: [
+      { label: 'Allow phone access', type: 'checkbox', checked: !!m.enabled, click: (mi) => { remote.setEnabled(mi.checked); if (mi.checked) startPhoneServer(); if (pairWin && !pairWin.isDestroyed()) refreshPairWindow(); } },
+      { label: 'Pair a phone…', click: openPairWindow },
+      { label: `Push notifications${n ? ` (${n} device${n > 1 ? 's' : ''})` : ''}`, type: 'checkbox', checked: !!m.push, click: (mi) => { m.push = mi.checked; saveSettings(); } },
+      { type: 'separator' },
+      {
+        label: 'Unpair all phones (new key)',
+        click: () => { remote.resetToken(); if (pairWin && !pairWin.isDestroyed()) refreshPairWindow(); },
+      },
+    ],
+  };
+}
+
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function pairHtml() {
+  const p = remote.pairing();
+  const qr = await QRCode.toDataURL(p.url, { margin: 1, width: 300, errorCorrectionLevel: 'M' });
+  const dark = settings.theme === 'dark';
+  const hosts = p.hosts.length
+    ? p.hosts.map((h) => `<li><code>${esc(h.address)}:${p.port}</code> <span>${h.tailscale ? 'Tailscale ✓' : esc(h.name)}</span></li>`).join('')
+    : '<li>No network address found</li>';
+  const ts = p.hosts.some((h) => h.tailscale);
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Pair a phone</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
+<style>
+:root{color-scheme:${dark ? 'dark' : 'light'}}
+body{margin:0;padding:20px 22px;font:13px/1.5 "Segoe UI",system-ui,sans-serif;background:${dark ? '#1e1f22' : '#fff'};color:${dark ? '#e6e6e6' : '#1d1d1f'}}
+h1{font-size:16px;margin:0 0 4px}p{margin:6px 0;color:${dark ? '#aaa' : '#555'}}
+.qr{display:block;margin:14px auto;background:#fff;padding:8px;border-radius:10px;width:260px}
+ul{margin:4px 0 10px;padding-left:18px}li span{color:${dark ? '#8a8' : '#2a7'};margin-left:6px}
+code{font:12px Consolas,monospace;background:${dark ? '#2b2d31' : '#f2f2f5'};padding:1px 5px;border-radius:4px;word-break:break-all}
+.warn{color:${dark ? '#f0a020' : '#b36b00'}}.off{color:#e44;font-weight:600}
+</style></head><body>
+<h1>Pair a phone</h1>
+${settings.mobile.enabled ? '' : '<p class="off">Phone access is off — turn on “Allow phone access” first.</p>'}
+<p>Open the <b>Agent Status</b> app on the iPhone and scan this code (or scan it with the Camera app).</p>
+<img class="qr" src="${qr}" alt="pairing QR">
+<p>Addresses the phone will try:</p><ul>${hosts}</ul>
+${ts ? '' : '<p class="warn">Tailscale not detected: the phone only reaches this PC on the same Wi-Fi. Install Tailscale on both to use it anywhere.</p>'}
+<p>Manual entry — key: <code>${esc(p.token)}</code></p>
+<p>Anyone with this code can control your Claude sessions. “Unpair all phones” makes a new key.</p>
+</body></html>`;
+}
+async function refreshPairWindow() {
+  try { await pairWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(await pairHtml())); } catch { /* closed */ }
+}
+async function openPairWindow() {
+  if (pairWin && !pairWin.isDestroyed()) { pairWin.show(); pairWin.focus(); return; }
+  pairWin = new BrowserWindow({
+    width: 380, height: 700, resizable: false, minimizable: false, maximizable: false, autoHideMenuBar: true,
+    title: 'Pair a phone', backgroundColor: settings.theme === 'dark' ? '#1e1f22' : '#ffffff',
+    webPreferences: { javascript: false },
+  });
+  pairWin.on('closed', () => { pairWin = null; });
+  await refreshPairWindow();
+}
+
 // ---------- IPC ----------
 function registerIpc() {
   ipcMain.handle('init', () => ({ sessions: store.list(), settings: viewSettings(), usage }));
@@ -467,6 +551,7 @@ app.whenReady().then(() => {
   autoSetupHooks();
   store = new Store(path.join(app.getPath('userData'), 'sessions.json'));
   store.on('change', push);
+  if (MOBILE_ENABLED) remote = new Remote({ store, cfg: () => settings.mobile, save: saveSettings, version: app.getVersion() });
   // Usage: refresh every 5 min while something is running, once when a session finishes, never while all idle
   setInterval(() => {
     if (anyRunning() && Date.now() - usageFetchedAt >= USAGE_EVERY) refreshUsage();
@@ -477,7 +562,9 @@ app.whenReady().then(() => {
 
   store.on('transition', (s) => {
     if (s.notify && (s.status === 'ready' || s.status === 'attention')) notify(s);
+    if (remote) remote.onTransition(s);
   });
+  if (remote) startPhoneServer();
   // Remember the last foreground window that isn't ours (so a row click knows if VS Code was in front)
   setInterval(() => trackForeground(process.pid), 250);
 
@@ -495,16 +582,20 @@ app.whenReady().then(() => {
   tray.on('right-click', () => tray.setContextMenu(buildTrayMenu()));
   updateTray();
 
-  startServer(PORT, (event, payload, at) => store.handle(event, payload, at), (err) => {
+  const onEvent = (event, payload, at) => { if (remote) remote.onEvent(event, payload); store.handle(event, payload, at); };
+  startServer(PORT, onEvent, (err) => {
     new Notification({
       title: 'Agent Status Manager',
       body: err.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. Is another instance running?` : String(err.message),
     }).show();
-  });
+  }, remote ? remote.hookRoutes() : {});
 
   screen.on('display-metrics-changed', layout);
   screen.on('display-removed', layout);
 });
+
+// Let held hooks go so Claude Code falls back to its own dialogs
+app.on('before-quit', () => { if (remote) { remote.releaseAll(); remote.stop(); } });
 
 app.on('second-instance', () => { if (win) { win.showInactive(); layout(); } });
 app.on('window-all-closed', (e) => e.preventDefault());

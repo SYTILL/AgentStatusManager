@@ -40,6 +40,12 @@ function lineText(s) {
   return s.summary || '—';
 }
 
+// "+2": subagents running inside this session (they're folded into the parent's row)
+function subBadge(s) {
+  const n = (s.subagents || []).length;
+  return n ? `<span class="subs" title="${n} subagent${n > 1 ? 's' : ''} running">+${n}</span>` : '';
+}
+
 // "·2" suffix for a second session in the same project
 function displayNames() {
   const seen = {};
@@ -59,7 +65,7 @@ function renderVertical(names) {
     return `
     <div ${rowAttrs(s).replace('%C', 'item')}>
       <div class="rail"><span class="bar"></span><div class="nm">
-        <div class="name" title="${esc(s.cwd)}"><span>${esc(names[i])}</span>${ICON_MINI}${ICON_MIN_MINI}</div>
+        <div class="name" title="${esc(s.cwd)}"><span>${esc(names[i])}</span>${subBadge(s)}${ICON_MINI}${ICON_MIN_MINI}</div>
         <div class="timer"><span data-t></span></div></div></div>
       <div class="info">
         <div class="st">${LABEL[s.status] || s.status}</div>
@@ -87,7 +93,7 @@ function renderHorizontal(names) {
   } else {
     segs.innerHTML = sessions.map((s, i) => `
       <div ${rowAttrs(s).replace('%C', 'seg')}>
-        <span class="snm">${esc(names[i])}</span>${ICON_MINI}${ICON_MIN_MINI}<span class="timer"><span data-t></span></span>
+        <span class="snm">${esc(names[i])}</span>${subBadge(s)}${ICON_MINI}${ICON_MIN_MINI}<span class="timer"><span data-t></span></span>
         <span class="sbar"></span>
         <div class="pop"><div class="card ${s.status}">${cardBody(s, names[i])}</div></div>
       </div>`).join('');
@@ -106,11 +112,54 @@ function fmtReset(ts) {
 }
 const level = (pct) => (pct >= 95 ? 'hot' : pct >= 80 ? 'warn' : '');
 const fillW = (pct) => Math.max(0, Math.min(100, pct));
+// ---- pace: usage vs. how much of the window has passed ----
+const WINDOW_MS = { session: 5 * 3600e3, week: 7 * 24 * 3600e3 };
+// { elapsed: 0..1, left: ms until reset } or null when the reset time is unknown
+function windowTime(key) {
+  const u = usage && usage[key];
+  if (!u || !u.resetsAt) return null;
+  const dur = WINDOW_MS[key];
+  const left = Math.max(0, u.resetsAt - Date.now());
+  return { elapsed: Math.min(1, Math.max(0, 1 - left / dur)), left, dur };
+}
+function fmtLeft(ms) {
+  const m = Math.max(1, Math.round(ms / 60000)), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return d ? `${d}d ${h % 24}h` : h ? `${h}h ${m % 60}m` : `${m}m`;
+}
+// Badges under a bar: pace (ahead / under / on pace) + projection (limit in … / ends at …)
+function paceBadges(key) {
+  const u = usage[key], w = windowTime(key);
+  if (!w) return [];
+  if (w.left === 0) return [['even', 'Reset due — refresh to update']];
+  if (u.pct >= 100) return [['ahead', 'Limit reached'], ['even', `Resets in ${fmtLeft(w.left)}`]];
+  const out = [];
+  const diff = u.pct - w.elapsed * 100;
+  if (diff > 5) out.push(['ahead', `+${Math.round(diff)}% ahead of time`]);
+  else if (diff < -5) out.push(['under', `${Math.round(-diff)}% under pace`]);
+  else out.push(['even', 'On pace']);
+  // projection at the average rate so far; too early in the window it swings wildly, so skip it
+  if (w.elapsed >= 0.03) {
+    const elapsedMs = w.elapsed * w.dur;
+    const rate = u.pct / elapsedMs; // % per ms
+    const toLimit = rate > 0 ? (100 - u.pct) / rate : Infinity;
+    if (toLimit < w.left) out.push(['ahead', `Limit in ~${fmtLeft(toLimit)}`]);
+    else {
+      const end = Math.round(u.pct / w.elapsed);
+      out.push([end < 80 ? 'under' : 'even', `Ends at ~${end}%`]);
+    }
+  }
+  return out;
+}
+const nowMark = (key, cls) => {
+  const w = windowTime(key);
+  return w ? `<span class="${cls}" data-mark="${key}" style="left:${(w.elapsed * 100).toFixed(2)}%"></span>` : '';
+};
+
 function usageItem(key, label) {
   const u = usage[key];
   if (!u) return '';
   return `<div class="u ${level(u.pct)}"><span class="ulab">${label}</span>
-    <div class="utrack"><div class="ufill" style="width:${fillW(u.pct)}%"></div></div><span class="upct">${u.pct}%</span></div>`;
+    <div class="utrack"><div class="ufill" style="width:${fillW(u.pct)}%"></div>${nowMark(key, 'utick')}</div><span class="upct">${u.pct}%</span></div>`;
 }
 
 // Hover details for the usage bars — same card style as a session's popover
@@ -119,10 +168,14 @@ function usageCard() {
   const row = (key, full) => {
     const u = usage[key];
     if (!u) return '';
+    const w = windowTime(key);
+    const badges = paceBadges(key).map(([k, t]) => `<span class="pace ${k}">${esc(t)}</span>`).join('');
+    const reset = u.resetsAt ? `Resets ${esc(fmtReset(u.resetsAt))}${w && w.left ? ` · ${fmtLeft(w.left)} left` : ''}` : '';
     return `<div class="uprow ${level(u.pct)}">
       <div class="uph"><span>${full}</span><span class="upct">${u.pct}%</span></div>
-      <div class="utrack"><div class="ufill" style="width:${fillW(u.pct)}%"></div></div>
-      ${u.resetsAt ? `<div class="uprst">Resets ${esc(fmtReset(u.resetsAt))}</div>` : ''}
+      <div class="utrack big"><div class="ufill" style="width:${fillW(u.pct)}%"></div>${nowMark(key, 'umark')}</div>
+      ${badges ? `<div class="badges">${badges}</div>` : ''}
+      ${reset ? `<div class="uprst">${reset}</div>` : ''}
     </div>`;
   };
   const worst = Math.max(usage.session?.pct ?? 0, usage.week?.pct ?? 0);
@@ -204,6 +257,17 @@ function tick() {
   }
 }
 setInterval(tick, 1000);
+
+// The "now" marks move with the clock, without refetching usage. The windows are 5 hours / 7 days long,
+// so every 5 minutes is plenty (the hover card is recomputed whenever it opens).
+function updatePace() {
+  if (!hasUsage()) return;
+  for (const el of document.querySelectorAll('.usage [data-mark]')) {
+    const w = windowTime(el.dataset.mark);
+    if (w) el.style.left = `${(w.elapsed * 100).toFixed(2)}%`;
+  }
+}
+setInterval(updatePace, 5 * 60 * 1000);
 
 // ---- expand / collapse (vertical: only when hovering the session list) ----
 let hoverOpen = false, closeT = null, menuOpen = false;

@@ -136,6 +136,10 @@ body[data-layout="vertical"] .hwrap{display:none}
 .hcard.link{cursor:pointer}
 .hcard:hover{border-color:color-mix(in srgb,var(--c) 45%,var(--line))}
 
+/* running subagents badge next to the session name */
+.subs{flex:none;font-size:9.5px;font-weight:700;line-height:13px;padding:0 4px;border-radius:4px;color:var(--working);
+  background:color-mix(in srgb,var(--working) 15%,transparent)}
+
 /* ---- plan usage (5h / 7d) ---- */
 .usage{display:none}
 body.has-usage .usage{display:grid}
@@ -143,7 +147,16 @@ body.has-usage .usage{display:grid}
 .u.warn{--u:var(--working)}
 .u.hot{--u:var(--attention)}
 .ulab{font-size:10px;font-weight:700;color:var(--sub)}
-.utrack{position:relative;height:4px;border-radius:4px;background:var(--line);overflow:hidden;min-width:20px}
+.utrack{position:relative;height:4px;border-radius:4px;background:var(--line);min-width:20px}
+/* "now" = how much of the window has passed; the bar running past it means using faster than time */
+.utick{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;border-radius:2px;background:var(--text);opacity:.8}
+.umark{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;border-radius:2px;background:var(--text)}
+.umark::after{content:"now";position:absolute;top:-13px;left:50%;transform:translateX(-50%);font-size:8.5px;font-weight:700;color:var(--sub)}
+.badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.pace{font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;white-space:nowrap}
+.pace.ahead{color:var(--attention);background:color-mix(in srgb,var(--attention) 13%,transparent)}
+.pace.under{color:var(--ready);background:color-mix(in srgb,var(--ready) 14%,transparent)}
+.pace.even{color:var(--sub);background:var(--line)}
 .ufill{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--u);transition:width .4s var(--ease)}
 .upct{font-family:"Cascadia Code",Consolas,monospace;font-size:10px;font-weight:700;color:var(--u);font-variant-numeric:tabular-nums}
 /* vertical: one line under the session list, two bars side by side */
@@ -154,7 +167,7 @@ body.has-usage .usage{display:grid}
 
 .usage{cursor:default}
 /* hover details: same card style as a session's popover */
-.upop{position:absolute;z-index:30;width:250px;display:none;pointer-events:none}
+.upop{position:absolute;z-index:30;width:270px;display:none;pointer-events:none}
 .upop.show{display:block}
 .upcard{--c:var(--accent)}
 .upcard.warn{--c:var(--working)}
@@ -165,7 +178,8 @@ body.has-usage .usage{display:grid}
 .uprow:first-of-type{margin-top:4px}
 .uph{display:flex;align-items:baseline;gap:6px;font-size:11.5px;font-weight:700}
 .uph .upct{margin-left:auto;font-size:11.5px}
-.uprow .utrack{height:5px;margin-top:4px}
+.uprow .utrack.big{height:8px;margin-top:15px;border-radius:8px}
+.uprow .utrack.big .ufill{border-radius:8px}
 .uprst{font-size:10.5px;color:var(--sub);margin-top:3px}
 
 /* ---- alert bubbles ---- */

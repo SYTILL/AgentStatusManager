@@ -1,7 +1,7 @@
 {
   "name": "agent-status-manager",
   "productName": "Agent Status",
-  "version": "1.1.2",
+  "version": "1.2.1",
   "description": "Always-on-top widget showing the status of every Claude Code session",
   "author": "J Yoon",
   "license": "MIT",
@@ -64,6 +64,8 @@
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
-    "koffi": "^3.3.8"
+    "koffi": "^3.3.8",
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.1"
   }
 }
